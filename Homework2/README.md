@@ -131,8 +131,8 @@ Goodbye!
 
 **سيناريو ناجح، دفع عند الاستلام (Cash):**
 
-![Cash 1](docs/screenshots/cash_success1.png)
-![Cash 2](docs/screenshots/cash_success2.png)
+![Cash 1](docs/screenshots/cash_on_delivery_success1.png)
+![Cash 2](docs/screenshots/cash_on_delivery_success2.png)
 
 **سيناريو ناجح، دفع عبر PayPal:**
 

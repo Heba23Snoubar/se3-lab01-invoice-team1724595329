@@ -25,10 +25,13 @@ import java.util.function.Supplier;
  *   Facade    : option 3 calls CheckoutFacade.placeOrder() - inventory, payment, shipping, notification.
  *   Decorator : the order service is wrapped with caching and logging (see the [LOG] / [CACHE] lines).
  *
- * Decision: option 3 ("pay") runs the whole purchase through the facade, so a successful
- * checkout leaves the order Shipped. Option 4 (ship) and 5 (deliver) go straight through
- * the State pattern: 5 completes the life cycle, and 4 is mainly a way to see State refusing
- * a transition that is not allowed (an order that is already shipped cannot be shipped again).
+ * Decision: option 3 ("pay") runs the whole purchase of a new order through the facade.
+ * Card / PayPal orders are paid and then shipped (the order ends Shipped); cash-on-delivery
+ * orders are shipped and then the cash is collected (the order ends Paid). Option 5 (deliver)
+ * completes the life cycle through the State pattern. Options 4 (ship) and 6 (cancel) also go
+ * straight through State, which accepts or refuses them. Option 3 on an order that is no longer
+ * Pending only asks State to collect the payment (for example a cash-on-delivery order that
+ * was shipped by hand with option 4).
  *
  * Run with "--echo" to print the typed lines (useful when the input is piped from a file).
  */
@@ -122,13 +125,21 @@ public class Main {
         System.out.println("Order #" + order.getId() + " will be paid by: " + PAYMENT_NAMES.get(index));
     }
 
-    /** Option 3: the full purchase path, through the facade (one call). */
+    /**
+     * Option 3: the full purchase path of a new order, through the facade (one call).
+     * For an order that is already past Pending it only asks State to take the payment.
+     */
     private static void pay() {
         Order order = selectOrder();
         if (order == null) return;
-        boolean placed = checkout.placeOrder(order);
-        save(order);
-        System.out.println(placed ? "Purchase completed." : "Purchase was not completed.");
+        if ("Pending".equals(order.getStatusName())) {
+            boolean placed = checkout.placeOrder(order);
+            save(order);
+            System.out.println(placed ? "Purchase completed." : "Purchase was not completed.");
+        } else {
+            order.pay();
+            save(order);
+        }
     }
 
     /** Options 4, 5, 6: a single transition, driven by the State pattern. */
@@ -183,7 +194,7 @@ public class Main {
         System.out.println("===== Order Management =====");
         System.out.println("1) Create order");
         System.out.println("2) Choose payment method");
-        System.out.println("3) Pay (full checkout: stock -> payment -> shipping -> notification)");
+        System.out.println("3) Pay (new order: full checkout with stock, payment, shipping, notification)");
         System.out.println("4) Ship");
         System.out.println("5) Deliver");
         System.out.println("6) Cancel");

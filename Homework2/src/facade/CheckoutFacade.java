@@ -1,6 +1,7 @@
 package src.facade;
 
 import src.model.Order;
+import src.payment.PaymentStrategy;
 import src.service.InventoryService;
 import src.service.NotificationService;
 import src.service.ShippingService;
@@ -14,7 +15,10 @@ import src.service.ShippingService;
  *                the payment strategy chosen in the order (via Order.pay()),
  *                and the order state (via Order.pay() / Order.ship()).
  *
- * Steps, in order: state check -> inventory -> payment -> shipping -> notification.
+ * Steps: state check -> inventory -> (payment, shipping) -> notification.
+ * The order of payment and shipping depends on the payment method:
+ *   Card / PayPal     : payment first, then shipping.
+ *   Cash on delivery  : shipping first, then the cash is collected.
  * Failures never throw: the method prints the reason and returns false.
  */
 public class CheckoutFacade {
@@ -61,17 +65,30 @@ public class CheckoutFacade {
             return false;
         }
 
-        // 2) Payment, through the strategy chosen in the order. The state validates,
-        //    charges and moves to Paid. pay() returns nothing, so we check the status.
-        order.pay();
+        // 2) Payment and shipping, in the order the payment method needs.
+        PaymentStrategy strategy = order.getPaymentStrategy();
+        boolean paidOnDelivery = strategy != null && strategy.isPaidOnDelivery();
+        boolean done = paidOnDelivery ? shipThenPay(order) : payThenShip(order);
+        if (!done) {
+            return false;
+        }
+
+        // 3) Notification.
+        notification.notifyCustomer(order, "your order has been paid and shipped.");
+
+        System.out.println("[Checkout] SUCCESS: order #" + order.getId() + " is " + order.getStatusName());
+        return true;
+    }
+
+    /** Card / PayPal: the state validates and charges, then the order is shipped. */
+    private boolean payThenShip(Order order) {
+        order.pay();   // returns nothing, so we check the status afterwards
         if (!PAID.equals(order.getStatusName())) {
-            inventory.release(order);   // give the reserved unit back
+            inventory.release(order);   // nothing left the store, give the unit back
             System.out.println("[Checkout] FAILED: order #" + order.getId()
                     + " not placed (payment did not go through).");
             return false;
         }
-
-        // 3) Shipping: the state validates and moves to Shipped, then the courier is called.
         order.ship();
         if (!SHIPPED.equals(order.getStatusName())) {
             System.out.println("[Checkout] FAILED: order #" + order.getId()
@@ -79,11 +96,26 @@ public class CheckoutFacade {
             return false;
         }
         shipping.dispatch(order);
+        return true;
+    }
 
-        // 4) Notification.
-        notification.notifyCustomer(order, "your order has been paid and shipped.");
-
-        System.out.println("[Checkout] SUCCESS: order #" + order.getId() + " is " + order.getStatusName());
+    /** Cash on delivery: the order is shipped first, the cash is collected afterwards. */
+    private boolean shipThenPay(Order order) {
+        order.ship();
+        if (!SHIPPED.equals(order.getStatusName())) {
+            inventory.release(order);
+            System.out.println("[Checkout] FAILED: order #" + order.getId()
+                    + " could not be shipped.");
+            return false;
+        }
+        shipping.dispatch(order);
+        order.pay();
+        if (!PAID.equals(order.getStatusName())) {
+            // The package is already on its way, so the stock is not released.
+            System.out.println("[Checkout] FAILED: order #" + order.getId()
+                    + " was shipped but the cash on delivery was not collected.");
+            return false;
+        }
         return true;
     }
 }

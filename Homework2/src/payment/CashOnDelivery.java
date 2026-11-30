@@ -12,4 +12,10 @@ public class CashOnDelivery implements src.payment.PaymentStrategy {
         );
         return total;
     }
+
+    /** The cash is handed over when the package arrives, so payment comes after shipping. */
+    @Override
+    public boolean isPaidOnDelivery() {
+        return true;
+    }
 }
